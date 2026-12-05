@@ -2,6 +2,7 @@ package com.talentotech.backend_java.model;
 
 import java.util.List;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -18,6 +19,7 @@ public class Category {
     Long id;
 
     @NotBlank(message = "Category cannot be null nor empty. A product belongs to a category")
+    @Column(nullable = false, unique = true)
     String name;
 
     @OneToMany(mappedBy = "category")

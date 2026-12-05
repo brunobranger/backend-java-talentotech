@@ -18,7 +18,7 @@ public class Image {
     private String url;
 
     @OneToOne 
-    @JoinColumn(name = "product_id")
+    @JoinColumn(name = "product_id", unique = true)
     private Product product;
 
     protected Image() {}

@@ -16,6 +16,29 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: backend-java-app
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/backend_java
+      DB_USERNAME: root
+      DB_PASSWORD: root
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me-0123456789abcdef0123456789abcdef}
+      JWT_ISSUER: ${JWT_ISSUER:-backend-java}
+      JWT_EXPIRATION: ${JWT_EXPIRATION:-PT24H}
+      APP_ADMIN_EMAIL: ${APP_ADMIN_EMAIL:-}
+      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-}
+      JPA_SHOW_SQL: "false"
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
 
 volumes:
   mysql_data:

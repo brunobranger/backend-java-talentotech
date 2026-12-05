@@ -1,12 +1,14 @@
 package com.talentotech.backend_java.dto;
 
+import java.math.BigDecimal;
+
 import com.talentotech.backend_java.model.Product;
 
 public record ProductResponse(
         Long id,
         String name,
         String description,
-        Long price,
+        BigDecimal price,
         int stock,
         CategoryResponse category,
         String imageUrl) {

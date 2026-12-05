@@ -1,6 +1,6 @@
 package com.talentotech.backend_java.exception;
 
-public class ProductNotFoundException extends RuntimeException {
+public class ProductNotFoundException extends ResourceNotFoundException {
     public ProductNotFoundException(Long id) {
         super("The product with id " + id + " not found");
     }

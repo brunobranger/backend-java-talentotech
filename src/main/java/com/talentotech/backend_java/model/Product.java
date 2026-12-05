@@ -3,6 +3,7 @@ package com.talentotech.backend_java.model;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.*;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 
@@ -22,7 +23,8 @@ public class Product {
 
     @NotNull(message = "Price cannot be null")
     @Positive(message = "Price must be positive")
-    private Long price;
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal price;
 
     @ManyToOne
     @JoinColumn(name = "category_id")
@@ -36,15 +38,19 @@ public class Product {
     private Image image;
     
     @PositiveOrZero
+    @Column(nullable = false)
     private int stock;
 
     @ManyToMany
     @JoinTable(name = "products_tags", joinColumns = @JoinColumn(name = "product_id"), inverseJoinColumns = @JoinColumn(name = "tag_id"))
     private List<Tag> tags;
 
+    @Version
+    private Long version;
+
     protected Product() {}
 
-    public Product(String name, String description, Long price, Category category, List<Supplier> suppliers, Image image, int stock) {
+    public Product(String name, String description, BigDecimal price, Category category, List<Supplier> suppliers, Image image, int stock, List<Tag> tags) {
         this.name = name;
         this.description = description;
         this.price = price;
@@ -67,11 +73,11 @@ public class Product {
         return this.description;
     }
 
-    public Long getPrice() {
+    public BigDecimal getPrice() {
         return this.price;
     }
 
-    public void setPrice(Long price) {
+    public void setPrice(BigDecimal price) {
         this.price = price;
     }
 
@@ -98,4 +104,8 @@ public class Product {
     public List<Tag> getTags() { return this.tags; }
     
     public void setTags(List<Tag> tags) { this.tags = tags; }
+
+    public Long getVersion() {
+        return this.version;
+    }
 }

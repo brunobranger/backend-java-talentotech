@@ -1,39 +1,66 @@
-# Backend Java - API de Productos
+# Backend Java - API de Productos, Carrito, Órdenes, Pagos y Envíos
 
-API REST para gestionar productos, construida con Spring Boot, JPA/Hibernate y MySQL.
+API REST construida con Spring Boot, JPA/Hibernate, MySQL y Flyway. Incluye autenticación JWT, carrito para invitados y usuarios, órdenes con snapshots de precio, pagos y envíos como agregados separados, OpenAPI/Swagger, Actuator, Docker y CI.
 
 ## Stack
 
 - Java 25
 - Spring Boot 4.1.2 (Spring Web, Spring Data JPA, Bean Validation)
+- Spring Security + OAuth2 Resource Server (JWT HS256)
+- Flyway (migraciones versionadas)
 - MySQL 8.4
 - H2 (solo para tests)
+- springdoc-openapi + Swagger UI
+- Spring Boot Actuator
 - Maven Wrapper (`./mvnw`)
+- Docker / Docker Compose
+- GitHub Actions
 
 ## Requisitos previos
 
-- JDK 25 o superior.
-- Docker y Docker Compose.
+- JDK 25 o superior para ejecutar localmente.
+- Docker y Docker Compose para el entorno completo.
 - No es necesario instalar Maven: el proyecto incluye el wrapper.
 
 > El proyecto compila con `java.version=25`. Con un JDK 21 falla con `release version 25 not supported`.
 
-## Inicio rápido
+## Inicio rápido con Docker
 
 ```bash
-# 1. Levantar MySQL
-docker compose up -d
+# Levanta MySQL y la aplicación
+docker compose up --build -d
 
-# 2. Esperar a que el contenedor esté healthy
+# Ver logs
+docker compose logs -f app
+
+# Verificar salud
+curl http://localhost:8080/actuator/health
+```
+
+La API queda disponible en `http://localhost:8080` y Swagger UI en `http://localhost:8080/swagger-ui.html`.
+
+Para detener y borrar los datos:
+
+```bash
+docker compose down -v
+```
+
+## Inicio rápido local
+
+```bash
+# 1. Levantar solo MySQL
+docker compose up -d mysql
+
+# 2. Esperar a que esté healthy
 docker compose ps
 
 # 3. Ejecutar la aplicación
-JAVA_HOME=/usr/lib/jvm/java-26-openjdk ./mvnw spring-boot:run
+./mvnw spring-boot:run
 ```
 
-La API queda disponible en `http://localhost:8080/api/products`.
+En Windows usar `mvnw.cmd` en lugar de `./mvnw`.
 
-La base de datos `backend_java` se crea automáticamente al iniciar el contenedor, y Hibernate crea las tablas al arrancar la aplicación (`ddl-auto=update`).
+La base `backend_java` se crea automáticamente. Al arrancar, **Flyway** aplica las migraciones de `src/main/resources/db/migration`.
 
 ## Configuración
 
@@ -42,332 +69,491 @@ La base de datos `backend_java` se crea automáticamente al iniciar el contenedo
 ```properties
 spring.application.name=backend_java
 
-spring.datasource.url=jdbc:mysql://localhost:3306/backend_java
-spring.datasource.username=root
-spring.datasource.password=root
-spring.jpa.hibernate.ddl-auto=update
-spring.jpa.show-sql=true
+spring.datasource.url=${DB_URL:jdbc:mysql://localhost:3306/backend_java}
+spring.datasource.username=${DB_USERNAME:root}
+spring.datasource.password=${DB_PASSWORD:root}
+
+spring.jpa.hibernate.ddl-auto=none
+spring.jpa.open-in-view=false
+spring.jpa.show-sql=${JPA_SHOW_SQL:true}
+
+spring.flyway.enabled=true
+spring.flyway.baseline-on-migrate=true
+spring.flyway.baseline-version=0
+
+app.security.jwt.secret=${JWT_SECRET:dev-secret-change-me-0123456789abcdef0123456789abcdef}
+app.security.jwt.issuer=${JWT_ISSUER:backend-java}
+app.security.jwt.expiration=${JWT_EXPIRATION:PT24H}
+
+management.endpoints.web.exposure.include=health,info
+management.endpoint.health.show-details=when_authorized
+
+springdoc.api-docs.path=/v3/api-docs
+springdoc.swagger-ui.path=/swagger-ui.html
 ```
 
-Los tests usan H2 en memoria mediante `src/test/resources/application.properties`, por lo que no necesitan Docker ni MySQL.
+Variables de entorno:
 
-## Base de datos con Docker
+| Variable | Default | Descripción |
+|---|---|---|
+| `DB_URL` | `jdbc:mysql://localhost:3306/backend_java` | URL JDBC |
+| `DB_USERNAME` | `root` | Usuario de base de datos |
+| `DB_PASSWORD` | `root` | Password de base de datos |
+| `JPA_SHOW_SQL` | `true` | Log de SQL |
+| `JWT_SECRET` | secreto de desarrollo | Secreto HS256, mínimo 32 bytes |
+| `JWT_ISSUER` | `backend-java` | Emisor del token |
+| `JWT_EXPIRATION` | `PT24H` | Duración ISO-8601 del token |
+| `APP_ADMIN_EMAIL` | vacío | Email del primer `ADMIN` a crear al arrancar |
+| `APP_ADMIN_PASSWORD` | vacío | Password del primer `ADMIN` (mínimo 8 caracteres) |
 
-### Comandos
+> En producción, definir `JWT_SECRET` con un valor aleatorio de al menos 32 bytes y no usar el default.
 
-```bash
-# Levantar MySQL en segundo plano
-docker compose up -d
+Los tests usan H2 en memoria con una URL única por contexto y desactivan Flyway para levantar el esquema con Hibernate. `FlywayMigrationTest` valida las migraciones sobre H2 en modo MySQL.
 
-# Ver estado y salud del contenedor
-docker compose ps
+## Migraciones Flyway
 
-# Ver logs
-docker compose logs -f mysql
+| Versión | Contenido |
+|---|---|
+| `V1__baseline.sql` | Esquema base: categorías, productos, imágenes, proveedores, tags y tablas de relación. Usa `IF NOT EXISTS`. |
+| `V2__carts_orders_and_catalog_hardening.sql` | `price` a `DECIMAL(12,2)`, `version` en productos, constraints únicas y tablas de carrito/orden. |
+| `V3__users_payments_shipments.sql` | `users`, `user_id` en `carts`/`orders`, dirección embebida en `orders`, `payments` y `shipments`. |
 
-# Detener el contenedor (los datos se conservan en el volumen)
-docker compose down
+Para bases ya creadas por `ddl-auto=update`, `baseline-on-migrate=true` y `baseline-version=0` permiten aplicar V1 sin recrear tablas y luego V2/V3.
 
-# Detener y borrar los datos
-docker compose down -v
-```
-
-### Conectarse a MySQL
-
-```bash
-docker exec -it mysql-backend mysql -uroot -proot backend_java
-```
-
-También se puede usar una herramienta gráfica como DBeaver:
-
-- Host: `localhost`
-- Puerto: `3306`
-- Usuario: `root`
-- Password: `root`
-- Base de datos: `backend_java`
-
+> Si en una base existente hay nombres duplicados en `categories`, `suppliers` o `tags`, V2 falla al crear las constraints únicas. Limpiar los duplicados antes de migrar.
 
 ## Modelo de datos
 
 | Tabla | Campos principales |
 |---|---|
-| `categories` | `id`, `name` |
-| `products` | `id`, `name`, `description`, `price`, `stock`, `product_id` |
-| `images` | `id`, `url`, `product_id` |
-| `suppliers` | `id`, `name` |
-| `tags` | `id`, `name` |
+| `users` | `id`, `email` (unique), `password_hash`, `role`, `created_at`, `updated_at`, `version` |
+| `categories` | `id`, `name` (unique) |
+| `products` | `id`, `name`, `description`, `price` (`DECIMAL(12,2)`), `stock`, `category_id`, `version` |
+| `images` | `id`, `url`, `product_id` (unique) |
+| `suppliers` | `id`, `name` (unique) |
+| `tags` | `id`, `name` (unique) |
 | `products_suppliers` | `product_id`, `supplier_id` |
 | `products_tags` | `product_id`, `tag_id` |
+| `carts` | `id`, `token` (unique), `user_id`, `status`, `created_at`, `updated_at`, `checked_out_at`, `version` |
+| `cart_items` | `id`, `cart_id`, `product_id`, `quantity`, `added_at` (unique `cart_id + product_id`) |
+| `orders` | `id`, `public_id` (unique), `cart_token`, `customer_email`, `user_id`, dirección (`recipient_name`, `street`, `city`, `state`, `postal_code`, `country`, `phone`), `status`, totales, `currency`, `notes`, timestamps, `version` |
+| `order_items` | `id`, `order_id`, `product_id`, `quantity`, `unit_price`, `product_name`, `subtotal` (unique `order_id + product_id`) |
+| `payments` | `id`, `public_id` (unique), `order_id`, `provider`, `status`, `amount`, `currency`, `transaction_id`, timestamps, `version` |
+| `shipments` | `id`, `public_id` (unique), `order_id` (unique), `carrier`, `tracking_number`, `status`, dirección embebida, `shipped_at`, `delivered_at`, timestamps, `version` |
 
-Relaciones:
+Relaciones y decisiones principales:
 
-- `Product` pertenece a una `Category` (`@ManyToOne`).
-- `Product` tiene muchos `Supplier` (`@ManyToMany`).
-- `Product` tiene una `Image` (`@OneToOne`).
+- `Product` pertenece a una `Category`, tiene muchos `Supplier`/`Tag` y una `Image`.
+- `Cart` y `Order` son agregados separados. Al hacer checkout, el carrito pasa a `CHECKED_OUT` y la orden copia ítems con snapshot de precio y nombre.
+- `Cart` puede pertenecer a un `User` o ser de invitado (sin usuario).
+- `Order` puede pertenecer a un `User` o ser de invitado (sin usuario).
+- `Address` es un `@Embeddable` reutilizado por `Order` y `Shipment`.
+- `Payment` y `Shipment` son agregados separados con estados propios.
+- Una orden puede tener varios pagos, pero solo uno puede quedar `CAPTURED`.
+- Una orden tiene como máximo un envío (`uk_shipments_order`).
+
+## Autenticación y roles
+
+Roles disponibles: `CUSTOMER` (por defecto al registrarse) y `ADMIN`.
+
+El registro y el login devuelven un JWT:
+
+```bash
+curl -X POST http://localhost:8080/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"cliente@example.com","password":"password-123"}'
+```
+
+```json
+{
+  "token": "eyJhbGciOiJIUzI1NiJ9...",
+  "tokenType": "Bearer",
+  "expiresIn": 86400,
+  "user": {
+    "id": 1,
+    "email": "cliente@example.com",
+    "role": "CUSTOMER",
+    "createdAt": "2026-12-04T19:00:00"
+  }
+}
+```
+
+Enviar el token en las rutas protegidas:
+
+```bash
+curl http://localhost:8080/api/auth/me \
+  -H "Authorization: Bearer <token>"
+```
+
+### Bootstrap del primer ADMIN
+
+El registro público siempre crea `CUSTOMER`. Para crear el primer `ADMIN`, definí las variables:
+
+```bash
+APP_ADMIN_EMAIL=admin@example.com
+APP_ADMIN_PASSWORD=una-password-segura
+```
+
+Al arrancar, `AdminBootstrap` crea el usuario con rol `ADMIN` si no existe. Es idempotente: si el email ya existe, no modifica su rol ni su password. Si falta una de las dos variables, no hace nada y deja un warning en el log. La password debe tener al menos 8 caracteres.
+
+Con Docker Compose, copiá el template y completá el archivo `.env` (está ignorado por Git):
+
+```bash
+cp .env.example .env
+```
+
+```properties
+APP_ADMIN_EMAIL=admin@example.com
+APP_ADMIN_PASSWORD=una-password-segura
+```
+
+```bash
+docker compose up -d
+```
+
+> Para cambiar la password de un admin existente o promover otro usuario, por ahora hay que hacerlo por SQL. Este bootstrap solo resuelve la creación inicial.
+
+### Merge del carrito invitado
+
+Si al hacer login o register se envía el header `X-Cart-Token`, el carrito invitado se fusiona con el carrito activo del usuario. Las cantidades se ajustan al stock disponible y el carrito invitado queda en estado `MERGED`.
+
+```bash
+curl -X POST http://localhost:8080/api/auth/login \
+  -H "Content-Type: application/json" \
+  -H "X-Cart-Token: 6f1c2b7e-3f8a-4d1e-9a2b-5c6d7e8f9a0b" \
+  -d '{"email":"cliente@example.com","password":"password-123"}'
+```
+
+### Reglas de acceso
+
+| Recurso | Acceso |
+|---|---|
+| `GET /api/products/**` | Público |
+| `POST/PUT/DELETE /api/products/**` | `ADMIN` |
+| `/api/auth/**` | Público |
+| `/api/carts/**` | Invitado (con `X-Cart-Token`) o autenticado |
+| `POST /api/orders`, `GET /api/orders/{publicId}`, `PATCH .../confirm`, `PATCH .../cancel` | Público con `publicId` (capability token); si la orden tiene dueño, exige dueño o `ADMIN` para confirmar/cancelar |
+| `GET /api/orders` | Autenticado; `ADMIN` puede filtrar por `email` |
+| `/api/orders/*/payments`, `/api/payments/**`, `/api/orders/*/shipments`, `/api/shipments/**` | Autenticado (dueño o `ADMIN`) |
+| Swagger, `/actuator/health`, `/actuator/info` | Público |
+
+Los errores de autenticación/autorización también usan `ProblemDetail` (`401` y `403`).
 
 ## API REST
 
-Base URL: `http://localhost:8080`
+Base URL: `http://localhost:8080`.
 
 ### Resumen de endpoints
 
 | Método | Ruta | Descripción | Códigos |
 |---|---|---|---|
-| GET | `/api/products` | Listar y filtrar productos | 200, 400 |
-| GET | `/api/products/{id}` | Obtener un producto por id | 200, 404 |
-| GET | `/api/products/search?name=` | Buscar por nombre | 200, 400 |
-| POST | `/api/products` | Crear un producto | 200, 400 |
-| PUT | `/api/products/{id}?price=&stock=` | Actualizar precio y stock | 200, 400, 404 |
-| DELETE | `/api/products/{id}` | Eliminar un producto | 204, 404 |
+| GET | `/api/products` | Listar y filtrar productos (paginado) | 200, 400 |
+| GET | `/api/products/{id}` | Obtener un producto | 200, 404 |
+| GET | `/api/products/search?name=` | Buscar por nombre (paginado) | 200, 400 |
+| POST | `/api/products` | Crear producto (`ADMIN`) | 201, 400, 401, 403 |
+| PUT | `/api/products/{id}?price=&stock=` | Actualizar precio y stock (`ADMIN`) | 200, 400, 401, 403, 404 |
+| DELETE | `/api/products/{id}` | Eliminar producto (`ADMIN`) | 204, 401, 403, 404, 409 |
+| POST | `/api/auth/register` | Registrar usuario | 201, 400, 409 |
+| POST | `/api/auth/login` | Iniciar sesión | 200, 400, 401 |
+| GET | `/api/auth/me` | Usuario autenticado | 200, 401 |
+| POST | `/api/carts` | Crear carrito o devolver el activo del usuario | 201 |
+| GET | `/api/carts/current` | Obtener carrito actual | 200, 400, 404 |
+| POST | `/api/carts/current/items` | Agregar producto | 200, 400, 404, 409 |
+| PATCH | `/api/carts/current/items/{itemId}` | Cambiar cantidad | 200, 400, 404, 409 |
+| DELETE | `/api/carts/current/items/{itemId}` | Quitar ítem | 200, 404 |
+| DELETE | `/api/carts/current/items` | Vaciar carrito | 200, 404 |
+| POST | `/api/orders` | Checkout | 201, 400, 404, 409 |
+| GET | `/api/orders/{publicId}` | Obtener orden | 200, 404 |
+| GET | `/api/orders?email=&page=&size=` | Listar órdenes (autenticado) | 200, 400, 401 |
+| PATCH | `/api/orders/{publicId}/confirm` | Confirmar orden | 200, 404, 409, 403 |
+| PATCH | `/api/orders/{publicId}/cancel` | Cancelar orden y reponer stock | 200, 404, 409, 403 |
+| POST | `/api/orders/{orderPublicId}/payments` | Crear pago | 201, 400, 404, 409, 403 |
+| GET | `/api/orders/{orderPublicId}/payments` | Listar pagos de la orden | 200, 404, 403 |
+| PATCH | `/api/payments/{publicId}/capture` | Capturar pago | 200, 404, 409, 403 |
+| PATCH | `/api/payments/{publicId}/refund` | Reembolsar pago | 200, 404, 409, 403 |
+| PATCH | `/api/payments/{publicId}/fail` | Marcar pago fallido | 200, 404, 409, 403 |
+| POST | `/api/orders/{orderPublicId}/shipments` | Crear envío | 201, 400, 404, 409, 403 |
+| GET | `/api/orders/{orderPublicId}/shipments` | Obtener envío de la orden | 200, 404, 403 |
+| PATCH | `/api/shipments/{publicId}/ship?trackingNumber=` | Marcar envío despachado | 200, 404, 409, 403 |
+| PATCH | `/api/shipments/{publicId}/deliver` | Marcar envío entregado | 200, 404, 409, 403 |
+| PATCH | `/api/shipments/{publicId}/cancel` | Cancelar envío pendiente | 200, 404, 409, 403 |
 
-### GET /api/products
+### Productos
 
-Devuelve todos los productos. Acepta parámetros opcionales:
-
-- `minPrice`: precio mínimo (inclusive).
-- `maxPrice`: precio máximo (inclusive).
-- `sort`: `price_asc` o `price_desc`.
-
-```bash
-curl http://localhost:8080/api/products
-```
-
-```json
-[
-  {
-    "id": 1,
-    "name": "Camisa azul",
-    "description": "Algodón",
-    "price": 15000,
-    "stock": 10,
-    "category": { "id": 1, "name": "Camisas" }
-  },
-  {
-    "id": 2,
-    "name": "Camisa roja",
-    "description": "Seda",
-    "price": 20000,
-    "stock": 5,
-    "category": { "id": 1, "name": "Camisas" }
-  },
-  {
-    "id": 3,
-    "name": "Pantalón negro",
-    "description": "Jean",
-    "price": 25000,
-    "stock": 0,
-    "category": { "id": 2, "name": "Pantalones" }
-  }
-]
-```
-
-Ejemplos con filtros:
+`GET /api/products` acepta `minPrice`, `maxPrice`, `sort` (`price_asc`/`price_desc`), `page` (desde 0) y `size` (1–100).
 
 ```bash
-curl "http://localhost:8080/api/products?sort=price_asc"
-curl "http://localhost:8080/api/products?sort=price_desc"
-curl "http://localhost:8080/api/products?minPrice=16000"
-curl "http://localhost:8080/api/products?maxPrice=20000"
-curl "http://localhost:8080/api/products?minPrice=15000&maxPrice=20000&sort=price_asc"
+curl "http://localhost:8080/api/products?minPrice=15000&maxPrice=20000&sort=price_asc&page=0&size=20"
 ```
 
-Si `minPrice` es mayor que `maxPrice`, responde `400 Bad Request` con el mensaje:
-
-```text
-minPrice cannot be greater than maxPrice
-```
-
-### GET /api/products/{id}
-
-```bash
-curl http://localhost:8080/api/products/1
-```
-
-```json
-{
-  "id": 1,
-  "name": "Camisa azul",
-  "description": "Algodón",
-  "price": 15000,
-  "stock": 10,
-  "category": { "id": 1, "name": "Camisas" }
-}
-```
-
-Si el id no existe, responde `404 Not Found`:
-
-```text
-The product with id 999 not found
-```
-
-### GET /api/products/search?name=
-
-Busca productos cuyo nombre contenga el texto indicado. No distingue mayúsculas de minúsculas.
-
-```bash
-curl "http://localhost:8080/api/products/search?name=camisa"
-```
-
-```json
-[
-  {
-    "id": 1,
-    "name": "Camisa azul",
-    "description": "Algodón",
-    "price": 15000,
-    "stock": 10,
-    "category": { "id": 1, "name": "Camisas" }
-  },
-  {
-    "id": 2,
-    "name": "Camisa roja",
-    "description": "Seda",
-    "price": 20000,
-    "stock": 5,
-    "category": { "id": 1, "name": "Camisas" }
-  }
-]
-```
-
-### POST /api/products
-
-Crea un producto.
-
-Campos del body:
-
-| Campo | Tipo | Requerido | Validación |
-|---|---|---|---|
-| `name` | string | Sí | No vacío |
-| `description` | string | Sí | Puede ser vacío, pero no `null` |
-| `price` | number | Sí | Mayor que 0 |
-| `stock` | number | No | Mayor o igual a 0 (por defecto 0) |
-| `categoryId` | number | No | Debe existir si se envía |
+`POST /api/products` requiere rol `ADMIN`:
 
 ```bash
 curl -X POST http://localhost:8080/api/products \
   -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <admin-token>" \
   -d '{
     "name": "Camiseta verde",
     "description": "Algodón",
-    "price": 12000,
+    "price": 12000.00,
     "stock": 3,
     "categoryId": 1
   }'
 ```
 
-Respuesta `200 OK`:
+Respuesta `201 Created` con `Location: /api/products/{id}`.
+
+### Carrito
+
+Invitado: crear carrito y usar `X-Cart-Token`.
+
+```bash
+curl -X POST http://localhost:8080/api/carts
+
+curl -X POST http://localhost:8080/api/carts/current/items \
+  -H "Content-Type: application/json" \
+  -H "X-Cart-Token: <token>" \
+  -d '{"productId": 1, "quantity": 2}'
+```
+
+Autenticado: no hace falta `X-Cart-Token`; se usa el carrito activo del usuario.
+
+```bash
+curl http://localhost:8080/api/carts/current \
+  -H "Authorization: Bearer <token>"
+```
+
+Estados del carrito: `ACTIVE`, `CHECKED_OUT`, `MERGED`.
+
+### Órdenes
+
+Checkout de invitado:
+
+```bash
+curl -X POST http://localhost:8080/api/orders \
+  -H "Content-Type: application/json" \
+  -H "X-Cart-Token: <token>" \
+  -d '{
+    "email": "cliente@example.com",
+    "notes": "Entregar por la tarde",
+    "shippingAddress": {
+      "recipientName": "Ana",
+      "street": "Calle 1",
+      "city": "CABA",
+      "state": "BA",
+      "postalCode": "1000",
+      "country": "AR",
+      "phone": "1122334455"
+    }
+  }'
+```
+
+Checkout autenticado:
+
+```bash
+curl -X POST http://localhost:8080/api/orders \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <token>" \
+  -d '{"email": "cliente@example.com"}'
+```
+
+Estados de la orden: `PENDING` → `CONFIRMED` → `SHIPPED` → `DELIVERED`, y `CANCELLED` desde `PENDING`/`CONFIRMED`.
+
+Listado autenticado:
+
+```bash
+curl "http://localhost:8080/api/orders?page=0&size=20" \
+  -H "Authorization: Bearer <token>"
+```
+
+Un `ADMIN` puede filtrar por email:
+
+```bash
+curl "http://localhost:8080/api/orders?email=cliente@example.com" \
+  -H "Authorization: Bearer <admin-token>"
+```
+
+### Pagos
+
+Crear pago (el monto debe coincidir con el total de la orden; si se omite, se usa el total):
+
+```bash
+curl -X POST http://localhost:8080/api/orders/<orderPublicId>/payments \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <token>" \
+  -d '{"provider": "CARD", "amount": 200.00}'
+```
+
+Capturar (si se omite `transactionId`, se genera uno simulado `SIM-...`):
+
+```bash
+curl -X PATCH http://localhost:8080/api/payments/<paymentPublicId>/capture \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <token>" \
+  -d '{"transactionId": "TX-123"}'
+```
+
+Estados de pago: `PENDING`, `AUTHORIZED`, `CAPTURED`, `FAILED`, `REFUNDED`.
+
+Reglas:
+
+- No se puede pagar una orden `CANCELLED`.
+- No se puede crear otro pago si la orden ya tiene uno `CAPTURED`.
+- Solo un pago `CAPTURED` puede reembolsarse.
+- Un pago `CAPTURED` o `REFUNDED` no puede marcarse como fallido.
+
+### Envíos
+
+Crear envío para una orden `CONFIRMED` (si no se envía dirección, se usa la de la orden):
+
+```bash
+curl -X POST http://localhost:8080/api/orders/<orderPublicId>/shipments \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <token>" \
+  -d '{"carrier": "Andreani", "trackingNumber": "TRK-1"}'
+```
+
+Despachar y entregar:
+
+```bash
+curl -X PATCH "http://localhost:8080/api/shipments/<shipmentPublicId>/ship?trackingNumber=TRK-123" \
+  -H "Authorization: Bearer <token>"
+
+curl -X PATCH http://localhost:8080/api/shipments/<shipmentPublicId>/deliver \
+  -H "Authorization: Bearer <token>"
+```
+
+Estados de envío: `PENDING` → `SHIPPED` → `DELIVERED`, y `CANCELLED` desde `PENDING`.
+
+Al despachar/entregar el envío, la orden pasa a `SHIPPED`/`DELIVERED`.
+
+## OpenAPI y Actuator
+
+- Swagger UI: `http://localhost:8080/swagger-ui.html`
+- OpenAPI JSON: `http://localhost:8080/v3/api-docs`
+- Health: `http://localhost:8080/actuator/health`
+- Info: `http://localhost:8080/actuator/info`
+
+En Swagger UI, usar el botón **Authorize** con el esquema `bearerAuth` para probar endpoints protegidos.
+
+## Errores
+
+Los errores controlados usan `ProblemDetail` (RFC 9457):
 
 ```json
 {
-  "id": 4,
-  "name": "Camiseta verde",
-  "description": "Algodón",
-  "price": 12000,
-  "stock": 3,
-  "category": { "id": 1, "name": "Camisas" }
-}
-```
-
-Si `categoryId` no existe, responde `400 Bad Request`:
-
-```text
-Category with id 99 not found
-```
-
-Si falla una validación (por ejemplo, `price` negativo), responde `400 Bad Request` con el formato de error por defecto de Spring:
-
-```json
-{
-  "timestamp": "2026-11-16T01:41:31.927Z",
+  "type": "about:blank",
+  "title": "Bad Request",
   "status": 400,
-  "error": "Bad Request",
-  "path": "/api/products"
+  "detail": "Validation failed",
+  "instance": "/api/products",
+  "errors": {
+    "name": "Name cannot be null nor empty or just spaces",
+    "price": "Price must be positive"
+  }
 }
 ```
-
-### PUT /api/products/{id}?price=&stock=
-
-Actualiza el precio y el stock de un producto. Ambos parámetros son obligatorios y van por query string.
-
-```bash
-curl -X PUT "http://localhost:8080/api/products/1?price=18000&stock=8"
-```
-
-Respuesta `200 OK`:
-
-```json
-{
-  "id": 1,
-  "name": "Camisa azul",
-  "description": "Algodón",
-  "price": 18000,
-  "stock": 8,
-  "category": { "id": 1, "name": "Camisas" }
-}
-```
-
-Si el id no existe, responde `404 Not Found`. Si faltan parámetros, responde `400 Bad Request`.
-
-### DELETE /api/products/{id}
-
-```bash
-curl -X DELETE http://localhost:8080/api/products/3
-```
-
-Respuesta `204 No Content` sin body. Si el id no existe, responde `404 Not Found`.
-
-## Códigos de respuesta
 
 | Código | Cuándo |
 |---|---|
-| `200 OK` | Listados, búsquedas, obtención, creación y actualización exitosas |
+| `200 OK` | Consultas, actualizaciones y transiciones exitosas |
+| `201 Created` | Creación de producto, carrito, orden, pago o envío |
 | `204 No Content` | Eliminación exitosa |
-| `400 Bad Request` | Validación fallida, rango de precios inválido, categoría inexistente o parámetros faltantes |
-| `404 Not Found` | Producto inexistente |
+| `400 Bad Request` | Validación, JSON mal formado, parámetros faltantes, carrito vacío |
+| `401 Unauthorized` | Falta token o credenciales inválidas |
+| `403 Forbidden` | Token válido sin permisos sobre el recurso |
+| `404 Not Found` | Producto, carrito, orden, pago o envío inexistente |
+| `405 Method Not Allowed` | Método HTTP no soportado |
+| `409 Conflict` | Stock insuficiente, estado inválido, email duplicado, conflicto de datos u optimistic locking |
+| `500 Internal Server Error` | Error inesperado |
 
-Los errores controlados por `GlobalExceptionHandler` devuelven el mensaje como texto plano. Los errores de validación devuelven el JSON de error por defecto de Spring.
+## Concurrencia y stock
 
-## Compilar y ejecutar
+- `Product`, `Cart`, `Order`, `Payment`, `Shipment` y `User` usan `@Version` para bloqueo optimista.
+- El checkout bloquea el carrito con `PESSIMISTIC_WRITE` para evitar dos checkouts simultáneos.
+- El descuento de stock usa un `UPDATE` atómico:
 
-```bash
-# Compilar y ejecutar tests
-JAVA_HOME=/usr/lib/jvm/java-26-openjdk ./mvnw clean package
-
-# Compilar sin tests
-JAVA_HOME=/usr/lib/jvm/java-26-openjdk ./mvnw -DskipTests package
-
-# Ejecutar el jar generado
-JAVA_HOME=/usr/lib/jvm/java-26-openjdk java -jar target/backend_java-0.0.1-SNAPSHOT.jar
-
-# Ejecutar en modo desarrollo
-JAVA_HOME=/usr/lib/jvm/java-26-openjdk ./mvnw spring-boot:run
+```sql
+UPDATE products
+   SET stock = stock - :quantity
+ WHERE id = :productId
+   AND stock >= :quantity;
 ```
 
-En Windows, usar `mvnw.cmd` en lugar de `./mvnw`.
+Si el update afecta 0 filas, se lanza `InsufficientStockException` y la transacción hace rollback.
 
-Si el JDK 25 es el predeterminado del sistema, no hace falta definir `JAVA_HOME`:
-
-```bash
-./mvnw spring-boot:run
-```
+- Al cancelar una orden, se repone el stock con otro `UPDATE` atómico.
 
 ## Testing
 
 Los tests usan H2 en memoria y no requieren Docker ni MySQL.
 
 ```bash
-JAVA_HOME=/usr/lib/jvm/java-26-openjdk ./mvnw test
+./mvnw clean test
 ```
 
-Cobertura actual: 13 tests.
+Cobertura actual: **112 tests**.
 
-- `ProductServiceImplTest` (12 tests): filtros y ordenamiento, rango de precios inválido, producto inexistente, búsqueda, creación con y sin categoría, y categoría inexistente.
-- `BackendJavaApplicationTests` (1 test): carga del contexto de Spring con H2.
+| Clase | Tests | Cobertura |
+|---|---|---|
+| `ProductServiceImplTest` | 17 | Filtros, orden, paginación, búsqueda, CRUD |
+| `CartServiceImplTest` | 18 | Creación, ítems, cantidades, stock, merge invitado, vaciado, estados |
+| `OrderServiceImplTest` | 10 | Checkout, totales, snapshots, stock, confirmación, cancelación |
+| `PaymentServiceImplTest` | 11 | Creación, monto, captura, reembolso, fallo, estados |
+| `ShipmentServiceImplTest` | 9 | Creación, despacho, entrega, cancelación, dirección |
+| `InventoryServiceImplTest` | 8 | Validación y ajuste de stock |
+| `AuthServiceImplTest` | 5 | Registro, login, merge de carrito, credenciales |
+| `UserServiceImplTest` | 3 | Registro, email duplicado, búsqueda |
+| `AdminBootstrapTest` | 6 | Creación idempotente del primer `ADMIN`, configuración incompleta y password corta |
+| `ApiIntegrationTest` | 14 | HTTP real, seguridad, OpenAPI/Actuator, validación, flujo invitado |
+| `AuthenticatedFlowIntegrationTest` | 3 | Merge, orden, pago, envío y aislamiento entre usuarios |
+| `CartOrderFlowIntegrationTest` | 3 | Flujo carrito → checkout → cancelación y rollback |
+| `FlywayMigrationTest` | 4 | Migraciones V1–V3 sobre H2 en modo MySQL |
+| `BackendJavaApplicationTests` | 1 | Carga del contexto |
 
-Para ejecutar una clase de tests puntual:
+Para ejecutar una clase puntual:
 
 ```bash
-JAVA_HOME=/usr/lib/jvm/java-26-openjdk ./mvnw -Dtest=ProductServiceImplTest test
+./mvnw -Dtest=AuthenticatedFlowIntegrationTest test
 ```
 
-La configuración de H2 para tests está en `src/test/resources/application.properties`.
+## Docker
+
+El `Dockerfile` usa build multi-stage (`eclipse-temurin:25-jdk` → `eclipse-temurin:25-jre`) y ejecuta la app con un usuario no root.
+
+`docker-compose.yml` levanta:
+
+- `mysql`: MySQL 8.4 con healthcheck y volumen persistente.
+- `app`: la aplicación, esperando a que MySQL esté healthy.
+
+```bash
+docker compose up --build -d
+docker compose ps
+docker compose logs -f app
+docker compose down
+```
+
+## CI
+
+`.github/workflows/ci.yml` ejecuta en GitHub Actions:
+
+1. Build y tests con JDK 25 (`./mvnw -B clean verify`).
+2. Build de la imagen Docker.
+
+## Compilar y ejecutar
+
+```bash
+# Compilar y ejecutar tests
+./mvnw clean package
+
+# Compilar sin tests
+./mvnw -DskipTests package
+
+# Ejecutar el jar generado
+java -jar target/backend_java-0.0.1-SNAPSHOT.jar
+
+# Ejecutar en modo desarrollo
+./mvnw spring-boot:run
+```
+
+En Windows usar `mvnw.cmd`.
