@@ -46,6 +46,7 @@ public class ProductServiceImpl implements ProductService {
                 null,
                 request.stock(),
                 null);
+        product.setAudience(request.audience());
         return productRepository.save(product);
     }
 

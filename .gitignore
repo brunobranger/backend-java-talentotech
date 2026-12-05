@@ -6,6 +6,13 @@ target/
 .env
 .env.*
 !.env.example
+
+### Salida del script de exportación ###
+exportacion-proyecto*.txt
+
+### Imágenes locales del catálogo (no se commitean) ###
+media/
+__pycache__/
 !**/src/main/**/target/
 !**/src/test/**/target/
 

@@ -36,8 +36,17 @@ services:
       APP_ADMIN_EMAIL: ${APP_ADMIN_EMAIL:-}
       APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-}
       JPA_SHOW_SQL: "false"
+      APP_MEDIA_DIR: /app/media
+      APP_MAIL_ENABLED: ${APP_MAIL_ENABLED:-false}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      APP_MAIL_FROM: ${APP_MAIL_FROM:-onboarding@resend.dev}
+      APP_MAIL_FROM_NAME: ${APP_MAIL_FROM_NAME:-Etiqueta}
+      APP_MAIL_REPLY_TO: ${APP_MAIL_REPLY_TO:-}
+      APP_STORE_URL: ${APP_STORE_URL:-http://localhost:5173}
     ports:
       - "8080:8080"
+    volumes:
+      - ./media:/app/media
     restart: unless-stopped
 
 volumes:

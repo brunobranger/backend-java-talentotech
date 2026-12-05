@@ -2,6 +2,7 @@ package com.talentotech.backend_java.dto;
 
 import java.math.BigDecimal;
 
+import com.talentotech.backend_java.model.Audience;
 import com.talentotech.backend_java.model.Product;
 
 public record ProductResponse(
@@ -11,7 +12,8 @@ public record ProductResponse(
         BigDecimal price,
         int stock,
         CategoryResponse category,
-        String imageUrl) {
+        String imageUrl,
+        Audience audience) {
 
     public static ProductResponse from(Product product) {
         String imageUrl = product.getImage() != null ? product.getImage().getUrl() : null;
@@ -22,6 +24,7 @@ public record ProductResponse(
                 product.getPrice(),
                 product.getStock(),
                 CategoryResponse.from(product.getCategory()),
-                imageUrl);
+                imageUrl,
+                product.getAudience());
     }
 }

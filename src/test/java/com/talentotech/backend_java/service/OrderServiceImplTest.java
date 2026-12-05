@@ -20,6 +20,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -52,6 +53,9 @@ class OrderServiceImplTest {
     @Mock
     private OrderAccessPolicy orderAccessPolicy;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     @InjectMocks
     private OrderServiceImpl orderService;
 
@@ -74,6 +78,7 @@ class OrderServiceImplTest {
         assertEquals("Camisa", order.getItems().get(0).getProductName());
         assertEquals(CartStatus.CHECKED_OUT, cart.getStatus());
         verify(inventoryService).decreaseStock(product, 2);
+        verify(eventPublisher).publishEvent(any(OrderPlacedEvent.class));
     }
 
     @Test
@@ -85,6 +90,7 @@ class OrderServiceImplTest {
                 () -> orderService.checkout("token", new CheckoutRequest("a@b.com", null)));
         verify(orderRepository, never()).save(any(Order.class));
         verify(inventoryService, never()).decreaseStock(any(Product.class), anyInt());
+        verify(eventPublisher, never()).publishEvent(any(OrderPlacedEvent.class));
     }
 
     @Test
@@ -100,6 +106,7 @@ class OrderServiceImplTest {
                 () -> orderService.checkout("token", new CheckoutRequest("a@b.com", null)));
         verify(orderRepository, never()).save(any(Order.class));
         assertEquals(CartStatus.ACTIVE, cart.getStatus());
+        verify(eventPublisher, never()).publishEvent(any(OrderPlacedEvent.class));
     }
 
     @Test

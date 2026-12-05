@@ -45,6 +45,10 @@ public class Product {
     @JoinTable(name = "products_tags", joinColumns = @JoinColumn(name = "product_id"), inverseJoinColumns = @JoinColumn(name = "tag_id"))
     private List<Tag> tags;
 
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private Audience audience;
+
     @Version
     private Long version;
 
@@ -104,6 +108,10 @@ public class Product {
     public List<Tag> getTags() { return this.tags; }
     
     public void setTags(List<Tag> tags) { this.tags = tags; }
+
+    public Audience getAudience() { return this.audience; }
+
+    public void setAudience(Audience audience) { this.audience = audience; }
 
     public Long getVersion() {
         return this.version;

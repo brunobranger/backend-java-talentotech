@@ -2,6 +2,7 @@ package com.talentotech.backend_java.service;
 
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -28,13 +29,16 @@ public class OrderServiceImpl implements OrderService {
     private final CartService cartService;
     private final InventoryService inventoryService;
     private final OrderAccessPolicy orderAccessPolicy;
+    private final ApplicationEventPublisher eventPublisher;
 
     public OrderServiceImpl(OrderRepository orderRepository, CartService cartService,
-            InventoryService inventoryService, OrderAccessPolicy orderAccessPolicy) {
+            InventoryService inventoryService, OrderAccessPolicy orderAccessPolicy,
+            ApplicationEventPublisher eventPublisher) {
         this.orderRepository = orderRepository;
         this.cartService = cartService;
         this.inventoryService = inventoryService;
         this.orderAccessPolicy = orderAccessPolicy;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -73,7 +77,9 @@ public class OrderServiceImpl implements OrderService {
         order.recalculateTotals();
 
         cart.markCheckedOut();
-        return orderRepository.save(order);
+        Order saved = orderRepository.save(order);
+        eventPublisher.publishEvent(new OrderPlacedEvent(saved.getPublicId()));
+        return saved;
     }
 
     @Override

@@ -40,7 +40,8 @@ public class SecurityConfig {
             "/webjars/**",
             "/actuator/health",
             "/actuator/health/**",
-            "/actuator/info"
+            "/actuator/info",
+            "/images/**"
     };
 
     @Bean

@@ -85,6 +85,13 @@ app.security.jwt.secret=${JWT_SECRET:dev-secret-change-me-0123456789abcdef012345
 app.security.jwt.issuer=${JWT_ISSUER:backend-java}
 app.security.jwt.expiration=${JWT_EXPIRATION:PT24H}
 
+app.mail.enabled=${APP_MAIL_ENABLED:false}
+app.mail.api-key=${RESEND_API_KEY:}
+app.mail.from=${APP_MAIL_FROM:onboarding@resend.dev}
+app.mail.from-name=${APP_MAIL_FROM_NAME:Etiqueta}
+app.mail.reply-to=${APP_MAIL_REPLY_TO:}
+app.mail.store-url=${APP_STORE_URL:http://localhost:5173}
+
 management.endpoints.web.exposure.include=health,info
 management.endpoint.health.show-details=when_authorized
 
@@ -105,6 +112,12 @@ Variables de entorno:
 | `JWT_EXPIRATION` | `PT24H` | Duración ISO-8601 del token |
 | `APP_ADMIN_EMAIL` | vacío | Email del primer `ADMIN` a crear al arrancar |
 | `APP_ADMIN_PASSWORD` | vacío | Password del primer `ADMIN` (mínimo 8 caracteres) |
+| `APP_MAIL_ENABLED` | `false` | Activa el envío de emails con Resend |
+| `RESEND_API_KEY` | vacío | API key de Resend |
+| `APP_MAIL_FROM` | `onboarding@resend.dev` | Remitente verificado en Resend |
+| `APP_MAIL_FROM_NAME` | `Etiqueta` | Nombre visible del remitente |
+| `APP_MAIL_REPLY_TO` | vacío | Dirección de respuesta opcional |
+| `APP_STORE_URL` | `http://localhost:5173` | URL de la tienda para los links del email |
 
 > En producción, definir `JWT_SECRET` con un valor aleatorio de al menos 32 bytes y no usar el default.
 
@@ -117,10 +130,56 @@ Los tests usan H2 en memoria con una URL única por contexto y desactivan Flyway
 | `V1__baseline.sql` | Esquema base: categorías, productos, imágenes, proveedores, tags y tablas de relación. Usa `IF NOT EXISTS`. |
 | `V2__carts_orders_and_catalog_hardening.sql` | `price` a `DECIMAL(12,2)`, `version` en productos, constraints únicas y tablas de carrito/orden. |
 | `V3__users_payments_shipments.sql` | `users`, `user_id` en `carts`/`orders`, dirección embebida en `orders`, `payments` y `shipments`. |
+| `V4__product_audience.sql` | Agrega `audience` (`MUJER`, `HOMBRE`, `UNISEX`) a `products`. |
+| `V5__demo_catalog.sql` | Catálogo de demostración: 5 categorías, 16 productos y sus imágenes en `/images/products/`. |
 
 Para bases ya creadas por `ddl-auto=update`, `baseline-on-migrate=true` y `baseline-version=0` permiten aplicar V1 sin recrear tablas y luego V2/V3.
 
 > Si en una base existente hay nombres duplicados en `categories`, `suppliers` o `tags`, V2 falla al crear las constraints únicas. Limpiar los duplicados antes de migrar.
+
+## Catálogo de demostración e imágenes
+
+La migración `V5` carga 5 categorías y 16 productos con su audiencia (`MUJER`, `HOMBRE`, `UNISEX`).
+
+Las fotos no se guardan en MySQL: `images.url` apunta a archivos servidos por Spring Boot.
+
+- `media/originales/`: archivos tal como se descargaron (no se commitean).
+- `media/products/`: WebP normalizados que se sirven en `http://localhost:8080/images/products/<slug>.webp`.
+- `scripts/normalizar-imagenes.py`: convierte los originales a WebP (calidad 80, lado mayor 1000 px). Requiere `pip install pillow`.
+
+`media/` está en `.gitignore` y `.dockerignore`. En Docker se monta como volumen (`./media:/app/media`) y la app lo ubica con `APP_MEDIA_DIR`; por eso cambiar una foto no requiere rebuildear la imagen.
+
+> Las URLs de `images.url` son relativas (`/images/...`). Si el front corre en otro puerto, debe prefijar la base de la API (`VITE_API_URL`).
+
+Para regenerar las imágenes:
+
+```bash
+pip install pillow
+python scripts/normalizar-imagenes.py
+```
+
+## Emails transaccionales (Resend)
+
+El checkout envía una confirmación de compra al email del cliente. El envío se hace **después del commit** de la orden, mediante un `@TransactionalEventListener`, y cualquier error del proveedor se registra en el log sin romper la operación.
+
+El servicio viene **deshabilitado por defecto**: sin `RESEND_API_KEY` no se envía nada y solo queda un log en nivel `debug`. Para activarlo:
+
+1. Crear una API key en [resend.com](https://resend.com).
+2. Verificar el dominio del remitente (en pruebas se puede usar `onboarding@resend.dev`, que solo envía al email de la cuenta).
+3. Configurar las variables:
+
+```properties
+APP_MAIL_ENABLED=true
+RESEND_API_KEY=re_...
+APP_MAIL_FROM=no-reply@tudominio.com
+APP_MAIL_FROM_NAME=Etiqueta
+APP_MAIL_REPLY_TO=soporte@tudominio.com
+APP_STORE_URL=https://tutienda.com
+```
+
+El contenido del email se arma en HTML y texto plano desde `ResendEmailService`, con ítems, totales, dirección de envío y notas del pedido. La lógica de envío está detrás de `EmailService`, así que se pueden agregar más notificaciones (bienvenida, envío, etc.) sin tocar el checkout.
+
+> En tests y en el arranque local sin configuración, `MailConfig` registra un `EmailSender` no-op. Los tests de `ResendEmailServiceTest` cubren los casos deshabilitado, sin API key, envío correcto y falla del proveedor.
 
 ## Modelo de datos
 
@@ -128,7 +187,7 @@ Para bases ya creadas por `ddl-auto=update`, `baseline-on-migrate=true` y `basel
 |---|---|
 | `users` | `id`, `email` (unique), `password_hash`, `role`, `created_at`, `updated_at`, `version` |
 | `categories` | `id`, `name` (unique) |
-| `products` | `id`, `name`, `description`, `price` (`DECIMAL(12,2)`), `stock`, `category_id`, `version` |
+| `products` | `id`, `name`, `description`, `price` (`DECIMAL(12,2)`), `stock`, `category_id`, `audience`, `version` |
 | `images` | `id`, `url`, `product_id` (unique) |
 | `suppliers` | `id`, `name` (unique) |
 | `tags` | `id`, `name` (unique) |
@@ -492,7 +551,7 @@ Los tests usan H2 en memoria y no requieren Docker ni MySQL.
 ./mvnw clean test
 ```
 
-Cobertura actual: **112 tests**.
+Cobertura actual: **116 tests**.
 
 | Clase | Tests | Cobertura |
 |---|---|---|
@@ -508,7 +567,8 @@ Cobertura actual: **112 tests**.
 | `ApiIntegrationTest` | 14 | HTTP real, seguridad, OpenAPI/Actuator, validación, flujo invitado |
 | `AuthenticatedFlowIntegrationTest` | 3 | Merge, orden, pago, envío y aislamiento entre usuarios |
 | `CartOrderFlowIntegrationTest` | 3 | Flujo carrito → checkout → cancelación y rollback |
-| `FlywayMigrationTest` | 4 | Migraciones V1–V3 sobre H2 en modo MySQL |
+| `ResendEmailServiceTest` | 4 | Email deshabilitado, sin API key, envío correcto y falla del proveedor |
+| `FlywayMigrationTest` | 4 | Migraciones V1–V5 sobre H2 en modo MySQL |
 | `BackendJavaApplicationTests` | 1 | Carga del contexto |
 
 Para ejecutar una clase puntual:
@@ -524,7 +584,7 @@ El `Dockerfile` usa build multi-stage (`eclipse-temurin:25-jdk` → `eclipse-tem
 `docker-compose.yml` levanta:
 
 - `mysql`: MySQL 8.4 con healthcheck y volumen persistente.
-- `app`: la aplicación, esperando a que MySQL esté healthy.
+- `app`: la aplicación, esperando a que MySQL esté healthy, con `./media` montado en `/app/media`.
 
 ```bash
 docker compose up --build -d
@@ -557,3 +617,20 @@ java -jar target/backend_java-0.0.1-SNAPSHOT.jar
 ```
 
 En Windows usar `mvnw.cmd`.
+
+## Exportar el proyecto
+
+`exportar-proyecto.sh` genera un único archivo de texto con cada directorio, sus archivos y el contenido:
+
+```bash
+bash exportar-proyecto.sh
+# genera exportacion-proyecto.txt en la raíz
+
+bash exportar-proyecto.sh /ruta/salida.txt
+```
+
+Omite `.git`, `target`, `node_modules`, archivos binarios, `.env` y artefactos generados. Desde Windows con WSL:
+
+```powershell
+wsl -e bash ./exportar-proyecto.sh
+```

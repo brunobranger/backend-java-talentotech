@@ -3,6 +3,9 @@ target/
 .gitignore
 .env
 .env.*
+exportacion-proyecto*.txt
+media/
+scripts/
 .idea/
 *.iml
 .vscode/
