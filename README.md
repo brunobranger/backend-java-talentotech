@@ -288,6 +288,7 @@ curl -X POST http://localhost:8080/api/auth/login \
 | Recurso | Acceso |
 |---|---|
 | `GET /api/products/**` | Público |
+| `GET /api/categories` | Público |
 | `POST/PUT/DELETE /api/products/**` | `ADMIN` |
 | `/api/auth/**` | Público |
 | `/api/carts/**` | Invitado (con `X-Cart-Token`) o autenticado |
@@ -309,6 +310,7 @@ Base URL: `http://localhost:8080`.
 | GET | `/api/products` | Listar y filtrar productos (paginado) | 200, 400 |
 | GET | `/api/products/{id}` | Obtener un producto | 200, 404 |
 | GET | `/api/products/search?name=` | Buscar por nombre (paginado) | 200, 400 |
+| GET | `/api/categories` | Listar categorías (público) | 200 |
 | POST | `/api/products` | Crear producto (`ADMIN`) | 201, 400, 401, 403 |
 | PUT | `/api/products/{id}?price=&stock=` | Actualizar precio y stock (`ADMIN`) | 200, 400, 401, 403, 404 |
 | DELETE | `/api/products/{id}` | Eliminar producto (`ADMIN`) | 204, 401, 403, 404, 409 |
@@ -339,10 +341,34 @@ Base URL: `http://localhost:8080`.
 
 ### Productos
 
-`GET /api/products` acepta `minPrice`, `maxPrice`, `sort` (`price_asc`/`price_desc`), `page` (desde 0) y `size` (1–100).
+`GET /api/products` acepta `minPrice`, `maxPrice`, `categoryId`, `audience` (`MUJER`/`HOMBRE`/`UNISEX`), `sort` (`price_asc`/`price_desc`), `page` (desde 0) y `size` (1–100). Todos los filtros son opcionales y se pueden combinar.
 
 ```bash
-curl "http://localhost:8080/api/products?minPrice=15000&maxPrice=20000&sort=price_asc&page=0&size=20"
+curl "http://localhost:8080/api/products?minPrice=15000&maxPrice=30000&categoryId=1&audience=MUJER&sort=price_asc&page=0&size=20"
+```
+
+`audience` no distingue mayúsculas/minúsculas. Un valor inválido devuelve `400`. Si `categoryId` no existe, devuelve una página vacía. Sin `sort`, el orden no está garantizado.
+
+`GET /api/products/search` acepta `name` (obligatorio), `categoryId`, `audience`, `page` y `size`:
+
+```bash
+curl "http://localhost:8080/api/products/search?name=remera&categoryId=1&audience=MUJER"
+```
+
+`GET /api/categories` devuelve las categorías ordenadas por nombre. Es público y no está paginado:
+
+```bash
+curl "http://localhost:8080/api/categories"
+```
+
+```json
+[
+  { "id": 5, "name": "Buzos y Sweaters" },
+  { "id": 4, "name": "Calzado" },
+  { "id": 2, "name": "Camperas" },
+  { "id": 3, "name": "Jeans" },
+  { "id": 1, "name": "Remeras" }
+]
 ```
 
 `POST /api/products` requiere rol `ADMIN`:
@@ -356,7 +382,8 @@ curl -X POST http://localhost:8080/api/products \
     "description": "Algodón",
     "price": 12000.00,
     "stock": 3,
-    "categoryId": 1
+    "categoryId": 1,
+    "audience": "MUJER"
   }'
 ```
 
@@ -434,7 +461,7 @@ curl "http://localhost:8080/api/orders?email=cliente@example.com" \
 
 ### Pagos
 
-Crear pago (el monto debe coincidir con el total de la orden; si se omite, se usa el total):
+Crear pago (requiere JWT; el monto debe coincidir con el total de la orden y, si se omite, se usa el total):
 
 ```bash
 curl -X POST http://localhost:8080/api/orders/<orderPublicId>/payments \
@@ -495,6 +522,137 @@ Al despachar/entregar el envío, la orden pasa a `SHIPPED`/`DELIVERED`.
 
 En Swagger UI, usar el botón **Authorize** con el esquema `bearerAuth` para probar endpoints protegidos.
 
+## Contrato para el front
+
+### Formas de respuesta
+
+`GET /api/products` y `/api/products/search` devuelven una página con `content`, `page`, `size`, `totalElements` y `totalPages`:
+
+```json
+{
+  "content": [
+    {
+      "id": 1,
+      "name": "Remera térmica manga larga dama",
+      "description": "Remera térmica de manga larga, calce ajustado y tela suave para los días fríos.",
+      "price": 28900.00,
+      "stock": 12,
+      "category": { "id": 1, "name": "Remeras" },
+      "imageUrl": "/images/products/remera-termica-manga-larga-dama.webp",
+      "audience": "MUJER"
+    }
+  ],
+  "page": 0,
+  "size": 20,
+  "totalElements": 1,
+  "totalPages": 1
+}
+```
+
+`GET /api/carts/current` devuelve:
+
+```json
+{
+  "id": 1,
+  "token": "6f1c2b7e-3f8a-4d1e-9a2b-5c6d7e8f9a0b",
+  "status": "ACTIVE",
+  "items": [
+    {
+      "id": 10,
+      "productId": 1,
+      "productName": "Remera térmica manga larga dama",
+      "unitPrice": 28900.00,
+      "quantity": 1,
+      "subtotal": 28900.00
+    }
+  ],
+  "subtotal": 28900.00,
+  "createdAt": "2026-12-05T21:00:00",
+  "updatedAt": "2026-12-05T21:00:00",
+  "checkedOutAt": null
+}
+```
+
+`POST /api/orders` devuelve:
+
+```json
+{
+  "publicId": "0f8fad5b-d9cb-469f-a165-70867728950e",
+  "status": "PENDING",
+  "customerEmail": "cliente@example.com",
+  "shippingAddress": {
+    "recipientName": "Ana",
+    "street": "Calle 1",
+    "city": "CABA",
+    "state": "BA",
+    "postalCode": "1000",
+    "country": "AR",
+    "phone": "1122334455"
+  },
+  "items": [
+    {
+      "id": 1,
+      "productId": 1,
+      "productName": "Remera térmica manga larga dama",
+      "unitPrice": 28900.00,
+      "quantity": 1,
+      "subtotal": 28900.00
+    }
+  ],
+  "subtotal": 28900.00,
+  "shippingCost": 0.00,
+  "discount": 0.00,
+  "total": 28900.00,
+  "currency": "ARS",
+  "notes": null,
+  "createdAt": "2026-12-05T21:00:00"
+}
+```
+
+`PATCH /api/payments/{publicId}/capture` devuelve:
+
+```json
+{
+  "publicId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "orderPublicId": "0f8fad5b-d9cb-469f-a165-70867728950e",
+  "provider": "CARD",
+  "status": "CAPTURED",
+  "amount": 28900.00,
+  "currency": "ARS",
+  "transactionId": "SIM-4f1c2b7e-3f8a-4d1e-9a2b-5c6d7e8f9a0b",
+  "createdAt": "2026-12-05T21:00:00",
+  "updatedAt": "2026-12-05T21:00:00"
+}
+```
+
+Las fechas son `LocalDateTime` ISO sin zona. Los montos son números JSON. `category`, `imageUrl`, `shippingAddress`, `notes` y `audience` pueden ser `null`.
+
+### Flujo recomendado para el front
+
+1. Invitado: `POST /api/carts` y guardar el `token` de la respuesta.
+2. Armar el carrito con `X-Cart-Token`.
+3. Al pagar: `POST /api/auth/login` o `/register` enviando el mismo `X-Cart-Token` para fusionar el carrito.
+4. Checkout: `POST /api/orders` con `Authorization: Bearer` (la orden queda asociada al usuario).
+5. Pago: `POST /api/orders/{publicId}/payments` con `{"provider":"CARD"}`. El monto se toma del total de la orden.
+6. Captura: `PATCH /api/payments/{paymentPublicId}/capture` con `{}` o sin body; el back genera `SIM-...`.
+7. Confirmación: `GET /api/orders/{publicId}` es público.
+
+Después del checkout el carrito queda `CHECKED_OUT`. Para volver a comprar, el invitado debe crear otro carrito; el usuario autenticado obtiene uno nuevo automáticamente.
+
+El pago requiere JWT. Una orden de invitado se puede pagar con cualquier usuario autenticado que conozca el `publicId`; por eso se recomienda loguearse antes del checkout. Si se necesita una regla más estricta, se puede exigir login en `POST /api/orders` o vincular la orden invitada al usuario.
+
+### CORS
+
+El back ya tiene CORS habilitado para todos los orígenes en desarrollo, con todos los métodos y headers, y expone `Location`. Usa `allowCredentials=false`, así que el JWT va en `Authorization: Bearer` (no cookies). El proxy de Vite es opcional; también se puede llamar directo a `http://localhost:8080`.
+
+### Moneda y marca
+
+La moneda de las órdenes y pagos es **ARS**; el front puede formatear con `Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' })`. La marca visible es **Etiqueta** (configurable en el remitente del mail con `APP_MAIL_FROM_NAME`).
+
+### Variantes
+
+Hoy no hay talles ni colores: cada producto tiene un solo `stock`. El catálogo demo usa stock mayor a 1, así que el front puede mostrar selector de cantidad. Si un producto es pieza única, se carga con `stock = 1` y el front debe limitar la cantidad a 1.
+
 ## Errores
 
 Los errores controlados usan `ProblemDetail` (RFC 9457):
@@ -551,12 +709,13 @@ Los tests usan H2 en memoria y no requieren Docker ni MySQL.
 ./mvnw clean test
 ```
 
-Cobertura actual: **116 tests**.
+Cobertura actual: **124 tests**.
 
 | Clase | Tests | Cobertura |
 |---|---|---|
-| `ProductServiceImplTest` | 17 | Filtros, orden, paginación, búsqueda, CRUD |
+| `ProductServiceImplTest` | 19 | Filtros por precio, categoría y audiencia, orden, paginación, búsqueda, CRUD |
 | `CartServiceImplTest` | 18 | Creación, ítems, cantidades, stock, merge invitado, vaciado, estados |
+| `CategoryServiceImplTest` | 1 | Listado de categorías ordenado por nombre |
 | `OrderServiceImplTest` | 10 | Checkout, totales, snapshots, stock, confirmación, cancelación |
 | `PaymentServiceImplTest` | 11 | Creación, monto, captura, reembolso, fallo, estados |
 | `ShipmentServiceImplTest` | 9 | Creación, despacho, entrega, cancelación, dirección |
@@ -564,7 +723,7 @@ Cobertura actual: **116 tests**.
 | `AuthServiceImplTest` | 5 | Registro, login, merge de carrito, credenciales |
 | `UserServiceImplTest` | 3 | Registro, email duplicado, búsqueda |
 | `AdminBootstrapTest` | 6 | Creación idempotente del primer `ADMIN`, configuración incompleta y password corta |
-| `ApiIntegrationTest` | 14 | HTTP real, seguridad, OpenAPI/Actuator, validación, flujo invitado |
+| `ApiIntegrationTest` | 19 | HTTP real, seguridad, OpenAPI/Actuator, validación, filtros, categorías, flujo invitado |
 | `AuthenticatedFlowIntegrationTest` | 3 | Merge, orden, pago, envío y aislamiento entre usuarios |
 | `CartOrderFlowIntegrationTest` | 3 | Flujo carrito → checkout → cancelación y rollback |
 | `ResendEmailServiceTest` | 4 | Email deshabilitado, sin API key, envío correcto y falla del proveedor |

@@ -18,8 +18,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import com.talentotech.backend_java.model.Category;
 import com.talentotech.backend_java.model.Role;
 import com.talentotech.backend_java.model.User;
+import com.talentotech.backend_java.repository.CategoryRepository;
 import com.talentotech.backend_java.repository.UserRepository;
 
 import tools.jackson.databind.JsonNode;
@@ -39,6 +41,9 @@ class ApiIntegrationTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private CategoryRepository categoryRepository;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -116,6 +121,83 @@ class ApiIntegrationTest {
                 json("/api/products?minPrice=500&maxPrice=100").GET().build());
 
         assertEquals(400, response.statusCode());
+    }
+
+    @Test
+    void categoriesArePublic() throws Exception {
+        String name = "Categoria " + UUID.randomUUID();
+        Category category = categoryRepository.save(new Category(null, name, null));
+
+        HttpResponse<String> response = send(json("/api/categories").GET().build());
+
+        assertEquals(200, response.statusCode());
+        JsonNode body = objectMapper.readTree(response.body());
+        assertTrue(body.isArray());
+        boolean found = false;
+        for (JsonNode item : body) {
+            if (item.get("id").asLong() == category.getId()) {
+                found = true;
+                assertEquals(name, item.get("name").asText());
+            }
+        }
+        assertTrue(found);
+    }
+
+    @Test
+    void productListFiltersByCategoryAndAudience() throws Exception {
+        Category category = categoryRepository.save(
+                new Category(null, "Categoria " + UUID.randomUUID(), null));
+        long mujer1 = createProduct("Filtro mujer 1 " + UUID.randomUUID(), "100.00", 5, category.getId(), "MUJER");
+        long mujer2 = createProduct("Filtro mujer 2 " + UUID.randomUUID(), "200.00", 5, category.getId(), "MUJER");
+        createProduct("Filtro hombre " + UUID.randomUUID(), "300.00", 5, category.getId(), "HOMBRE");
+
+        HttpResponse<String> response = send(json(
+                "/api/products?categoryId=" + category.getId() + "&audience=MUJER&size=100")
+                .GET().build());
+
+        assertEquals(200, response.statusCode());
+        JsonNode body = objectMapper.readTree(response.body());
+        assertEquals(2, body.get("totalElements").asInt());
+        for (JsonNode product : body.get("content")) {
+            assertEquals(category.getId().longValue(), product.get("category").get("id").asLong());
+            assertEquals("MUJER", product.get("audience").asText());
+            long id = product.get("id").asLong();
+            assertTrue(id == mujer1 || id == mujer2);
+        }
+    }
+
+    @Test
+    void productListAcceptsLowercaseAudience() throws Exception {
+        Category category = categoryRepository.save(
+                new Category(null, "Categoria " + UUID.randomUUID(), null));
+        createProduct("Filtro lowercase " + UUID.randomUUID(), "150.00", 3, category.getId(), "MUJER");
+
+        HttpResponse<String> response = send(json(
+                "/api/products?categoryId=" + category.getId() + "&audience=mujer")
+                .GET().build());
+
+        assertEquals(200, response.statusCode());
+        JsonNode body = objectMapper.readTree(response.body());
+        assertEquals(1, body.get("totalElements").asInt());
+        assertEquals("MUJER", body.get("content").get(0).get("audience").asText());
+    }
+
+    @Test
+    void productListRejectsInvalidAudience() throws Exception {
+        HttpResponse<String> response = send(json("/api/products?audience=OTRO").GET().build());
+
+        assertEquals(400, response.statusCode());
+        assertEquals(400, objectMapper.readTree(response.body()).get("status").asInt());
+    }
+
+    @Test
+    void productListReturnsEmptyPageForUnknownCategory() throws Exception {
+        HttpResponse<String> response = send(json("/api/products?categoryId=999999").GET().build());
+
+        assertEquals(200, response.statusCode());
+        JsonNode body = objectMapper.readTree(response.body());
+        assertEquals(0, body.get("totalElements").asInt());
+        assertTrue(body.get("content").isEmpty());
     }
 
     @Test
@@ -301,10 +383,19 @@ class ApiIntegrationTest {
     }
 
     private long createProduct(String name, String price, int stock) throws Exception {
+        return createProduct(name, price, stock, null, null);
+    }
+
+    private long createProduct(String name, String price, int stock, Long categoryId, String audience)
+            throws Exception {
+        String body = "{\"name\":\"" + name + "\",\"description\":\"x\",\"price\":" + price + ",\"stock\":"
+                + stock
+                + (categoryId != null ? ",\"categoryId\":" + categoryId : "")
+                + (audience != null ? ",\"audience\":\"" + audience + "\"" : "")
+                + "}";
+
         HttpResponse<String> response = send(admin(json("/api/products"))
-                .POST(HttpRequest.BodyPublishers.ofString("""
-                        {"name":"%s","description":"x","price":%s,"stock":%d}
-                        """.formatted(name, price, stock)))
+                .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build());
         assertEquals(201, response.statusCode());
         return objectMapper.readTree(response.body()).get("id").asLong();

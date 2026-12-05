@@ -27,6 +27,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import com.talentotech.backend_java.dto.CreateProductRequest;
 import com.talentotech.backend_java.exception.ProductNotFoundException;
+import com.talentotech.backend_java.model.Audience;
 import com.talentotech.backend_java.model.Category;
 import com.talentotech.backend_java.model.Product;
 import com.talentotech.backend_java.repository.CategoryRepository;
@@ -48,84 +49,95 @@ class ProductServiceImplTest {
     void getProductsReturnsAllWithoutFiltersNorSort() {
         Page<Product> page = new PageImpl<>(List.of());
         Pageable pageable = PageRequest.of(0, 20, Sort.unsorted());
-        when(productRepository.findAllWithDetails(pageable)).thenReturn(page);
+        when(productRepository.findCatalog(null, null, null, null, null, pageable)).thenReturn(page);
 
-        assertSame(page, productService.getProducts(null, null, null, 0, 20));
-        verify(productRepository).findAllWithDetails(pageable);
+        assertSame(page, productService.getProducts(null, null, null, null, null, 0, 20));
+        verify(productRepository).findCatalog(null, null, null, null, null, pageable);
     }
 
     @Test
     void getProductsSortsByPriceAscending() {
         Pageable pageable = PageRequest.of(0, 20, Sort.by("price").ascending());
         Page<Product> page = new PageImpl<>(List.of());
-        when(productRepository.findAllWithDetails(pageable)).thenReturn(page);
+        when(productRepository.findCatalog(null, null, null, null, null, pageable)).thenReturn(page);
 
-        assertSame(page, productService.getProducts(null, null, "price_asc", 0, 20));
-        verify(productRepository).findAllWithDetails(pageable);
+        assertSame(page, productService.getProducts(null, null, null, null, "price_asc", 0, 20));
+        verify(productRepository).findCatalog(null, null, null, null, null, pageable);
     }
 
     @Test
     void getProductsSortsByPriceDescending() {
         Pageable pageable = PageRequest.of(0, 20, Sort.by("price").descending());
         Page<Product> page = new PageImpl<>(List.of());
-        when(productRepository.findAllWithDetails(pageable)).thenReturn(page);
+        when(productRepository.findCatalog(null, null, null, null, null, pageable)).thenReturn(page);
 
-        assertSame(page, productService.getProducts(null, null, "price_desc", 0, 20));
-        verify(productRepository).findAllWithDetails(pageable);
+        assertSame(page, productService.getProducts(null, null, null, null, "price_desc", 0, 20));
+        verify(productRepository).findCatalog(null, null, null, null, null, pageable);
     }
 
     @Test
     void getProductsFiltersByMinPrice() {
         Pageable pageable = PageRequest.of(0, 20, Sort.by("price").ascending());
         Page<Product> page = new PageImpl<>(List.of());
-        when(productRepository.findByPriceGreaterThanEqual(new BigDecimal("100.00"), pageable)).thenReturn(page);
+        BigDecimal minPrice = new BigDecimal("100.00");
+        when(productRepository.findCatalog(null, minPrice, null, null, null, pageable)).thenReturn(page);
 
-        assertSame(page, productService.getProducts(new BigDecimal("100.00"), null, "price_asc", 0, 20));
-        verify(productRepository).findByPriceGreaterThanEqual(new BigDecimal("100.00"), pageable);
+        assertSame(page, productService.getProducts(minPrice, null, null, null, "price_asc", 0, 20));
+        verify(productRepository).findCatalog(null, minPrice, null, null, null, pageable);
     }
 
     @Test
     void getProductsFiltersByMaxPrice() {
         Pageable pageable = PageRequest.of(0, 20, Sort.unsorted());
         Page<Product> page = new PageImpl<>(List.of());
-        when(productRepository.findByPriceLessThanEqual(new BigDecimal("500.00"), pageable)).thenReturn(page);
+        BigDecimal maxPrice = new BigDecimal("500.00");
+        when(productRepository.findCatalog(null, null, maxPrice, null, null, pageable)).thenReturn(page);
 
-        assertSame(page, productService.getProducts(null, new BigDecimal("500.00"), null, 0, 20));
-        verify(productRepository).findByPriceLessThanEqual(new BigDecimal("500.00"), pageable);
+        assertSame(page, productService.getProducts(null, maxPrice, null, null, null, 0, 20));
+        verify(productRepository).findCatalog(null, null, maxPrice, null, null, pageable);
     }
 
     @Test
     void getProductsFiltersByPriceRange() {
         Pageable pageable = PageRequest.of(0, 20, Sort.by("price").ascending());
         Page<Product> page = new PageImpl<>(List.of());
-        when(productRepository.findByPriceBetween(new BigDecimal("100.00"), new BigDecimal("500.00"), pageable))
-                .thenReturn(page);
+        BigDecimal minPrice = new BigDecimal("100.00");
+        BigDecimal maxPrice = new BigDecimal("500.00");
+        when(productRepository.findCatalog(null, minPrice, maxPrice, null, null, pageable)).thenReturn(page);
 
-        assertSame(page, productService.getProducts(
-                new BigDecimal("100.00"), new BigDecimal("500.00"), "price_asc", 0, 20));
-        verify(productRepository).findByPriceBetween(
-                new BigDecimal("100.00"), new BigDecimal("500.00"), pageable);
+        assertSame(page, productService.getProducts(minPrice, maxPrice, null, null, "price_asc", 0, 20));
+        verify(productRepository).findCatalog(null, minPrice, maxPrice, null, null, pageable);
+    }
+
+    @Test
+    void getProductsFiltersByCategoryAndAudience() {
+        Pageable pageable = PageRequest.of(0, 20, Sort.unsorted());
+        Page<Product> page = new PageImpl<>(List.of());
+        when(productRepository.findCatalog(null, null, null, 7L, Audience.MUJER, pageable)).thenReturn(page);
+
+        assertSame(page, productService.getProducts(null, null, 7L, Audience.MUJER, null, 0, 20));
+        verify(productRepository).findCatalog(null, null, null, 7L, Audience.MUJER, pageable);
     }
 
     @Test
     void getProductsRejectsInvalidPriceRange() {
         assertThrows(IllegalArgumentException.class,
                 () -> productService.getProducts(
-                        new BigDecimal("500.00"), new BigDecimal("100.00"), null, 0, 20));
+                        new BigDecimal("500.00"), new BigDecimal("100.00"), null, null, null, 0, 20));
     }
 
     @Test
     void getProductsRejectsInvalidSort() {
         assertThrows(IllegalArgumentException.class,
-                () -> productService.getProducts(null, null, "name_asc", 0, 20));
+                () -> productService.getProducts(null, null, null, null, "name_asc", 0, 20));
     }
 
     @Test
     void getProductsRejectsInvalidPagination() {
         assertThrows(IllegalArgumentException.class,
-                () -> productService.getProducts(null, null, null, -1, 20));
+                () -> productService.getProducts(null, null, null, null, null, -1, 20));
         assertThrows(IllegalArgumentException.class,
-                () -> productService.getProducts(null, null, null, 0, 101));
+                () -> productService.getProducts(null, null, null, null, null, 0, 101));
     }
 
     @Test
@@ -139,9 +151,19 @@ class ProductServiceImplTest {
     void searchProductsDelegatesToRepository() {
         Pageable pageable = PageRequest.of(0, 20, Sort.unsorted());
         Page<Product> page = new PageImpl<>(List.of());
-        when(productRepository.findByNameContainingIgnoreCase("cami", pageable)).thenReturn(page);
+        when(productRepository.findCatalog("cami", null, null, null, null, pageable)).thenReturn(page);
 
-        assertSame(page, productService.searchProducts("cami", 0, 20));
+        assertSame(page, productService.searchProducts("cami", null, null, 0, 20));
+    }
+
+    @Test
+    void searchProductsFiltersByCategoryAndAudience() {
+        Pageable pageable = PageRequest.of(0, 20, Sort.unsorted());
+        Page<Product> page = new PageImpl<>(List.of());
+        when(productRepository.findCatalog("cami", null, null, 7L, Audience.HOMBRE, pageable)).thenReturn(page);
+
+        assertSame(page, productService.searchProducts("cami", 7L, Audience.HOMBRE, 0, 20));
+        verify(productRepository).findCatalog("cami", null, null, 7L, Audience.HOMBRE, pageable);
     }
 
     @Test

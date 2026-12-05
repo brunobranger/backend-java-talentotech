@@ -1,7 +1,5 @@
 package com.talentotech.backend_java.repository;
 
-import com.talentotech.backend_java.model.Product;
-
 import java.math.BigDecimal;
 import java.util.Optional;
 
@@ -13,6 +11,9 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+
+import com.talentotech.backend_java.model.Audience;
+import com.talentotech.backend_java.model.Product;
 
 @Repository
 public interface ProductRepository extends JpaRepository<Product, Long> {
@@ -26,20 +27,21 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     Optional<Product> findByNameWithDetails(@Param("name") String name);
 
     @EntityGraph(attributePaths = { "category", "image" })
-    @Query("select p from Product p")
-    Page<Product> findAllWithDetails(Pageable pageable);
-
-    @EntityGraph(attributePaths = { "category", "image" })
-    Page<Product> findByPriceGreaterThanEqual(BigDecimal price, Pageable pageable);
-
-    @EntityGraph(attributePaths = { "category", "image" })
-    Page<Product> findByPriceLessThanEqual(BigDecimal price, Pageable pageable);
-
-    @EntityGraph(attributePaths = { "category", "image" })
-    Page<Product> findByPriceBetween(BigDecimal min, BigDecimal max, Pageable pageable);
-
-    @EntityGraph(attributePaths = { "category", "image" })
-    Page<Product> findByNameContainingIgnoreCase(String text, Pageable pageable);
+    @Query("""
+            select p from Product p
+            where (:name is null or lower(p.name) like lower(concat('%', :name, '%')))
+              and (:minPrice is null or p.price >= :minPrice)
+              and (:maxPrice is null or p.price <= :maxPrice)
+              and (:categoryId is null or p.category.id = :categoryId)
+              and (:audience is null or p.audience = :audience)
+            """)
+    Page<Product> findCatalog(
+            @Param("name") String name,
+            @Param("minPrice") BigDecimal minPrice,
+            @Param("maxPrice") BigDecimal maxPrice,
+            @Param("categoryId") Long categoryId,
+            @Param("audience") Audience audience,
+            Pageable pageable);
 
     @Modifying(flushAutomatically = true)
     @Query("""

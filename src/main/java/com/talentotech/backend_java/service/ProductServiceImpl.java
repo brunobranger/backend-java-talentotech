@@ -3,6 +3,7 @@ package com.talentotech.backend_java.service;
 import java.math.BigDecimal;
 
 import com.talentotech.backend_java.dto.CreateProductRequest;
+import com.talentotech.backend_java.model.Audience;
 import com.talentotech.backend_java.model.Category;
 import com.talentotech.backend_java.model.Product;
 import com.talentotech.backend_java.repository.CategoryRepository;
@@ -52,29 +53,21 @@ public class ProductServiceImpl implements ProductService {
 
     @Override
     @Transactional(readOnly = true)
-    public Page<Product> getProducts(BigDecimal minPrice, BigDecimal maxPrice, String sort, int page, int size) {
+    public Page<Product> getProducts(BigDecimal minPrice, BigDecimal maxPrice, Long categoryId, Audience audience,
+            String sort, int page, int size) {
         if (minPrice != null && maxPrice != null && minPrice.compareTo(maxPrice) > 0) {
             throw new IllegalArgumentException("minPrice cannot be greater than maxPrice");
         }
 
         Pageable pageable = pageable(page, size, sortOrder(sort));
-
-        if (minPrice != null && maxPrice != null) {
-            return productRepository.findByPriceBetween(minPrice, maxPrice, pageable);
-        }
-        if (minPrice != null) {
-            return productRepository.findByPriceGreaterThanEqual(minPrice, pageable);
-        }
-        if (maxPrice != null) {
-            return productRepository.findByPriceLessThanEqual(maxPrice, pageable);
-        }
-        return productRepository.findAllWithDetails(pageable);
+        return productRepository.findCatalog(null, minPrice, maxPrice, categoryId, audience, pageable);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Page<Product> searchProducts(String text, int page, int size) {
-        return productRepository.findByNameContainingIgnoreCase(text, pageable(page, size, Sort.unsorted()));
+    public Page<Product> searchProducts(String text, Long categoryId, Audience audience, int page, int size) {
+        return productRepository.findCatalog(text, null, null, categoryId, audience,
+                pageable(page, size, Sort.unsorted()));
     }
 
     @Override
